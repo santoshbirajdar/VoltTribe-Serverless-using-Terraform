@@ -1,0 +1,950 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VoltTribe | Future Mobility</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;500;600;700;800;900&family=Rajdhani:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    
+    <!-- FontAwesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+    <!-- AWS SDK for DynamoDB -->
+    <script src="https://sdk.amazonaws.com/js/aws-sdk-2.1465.0.min.js"></script>
+
+    <!-- React & ReactDOM -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    
+    <!-- Babel for JSX -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <!-- Leaflet JS -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        cyber: {
+                            black: '#050505',
+                            dark: '#0a0a0f',
+                            panel: '#13131f',
+                            primary: '#00f3ff', // Cyan
+                            secondary: '#bc13fe', // Neon Purple
+                            accent: '#00ff9d', // Neon Green
+                        }
+                    },
+                    fontFamily: {
+                        display: ['Orbitron', 'sans-serif'],
+                        body: ['Rajdhani', 'sans-serif'],
+                    },
+                    boxShadow: {
+                        'neon-cyan': '0 0 10px rgba(0, 243, 255, 0.5), 0 0 20px rgba(0, 243, 255, 0.3)',
+                        'neon-purple': '0 0 10px rgba(188, 19, 254, 0.5), 0 0 20px rgba(188, 19, 254, 0.3)',
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        body { font-family: 'Rajdhani', sans-serif; background-color: #050505; color: #e2e8f0; overflow-x: hidden; }
+        
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: #050505; }
+        ::-webkit-scrollbar-thumb { background: linear-gradient(to bottom, #00f3ff, #bc13fe); border-radius: 3px; }
+        
+        /* Glass Effects */
+        .glass-panel { 
+            background: rgba(19, 19, 31, 0.6); 
+            backdrop-filter: blur(16px); 
+            border: 1px solid rgba(255, 255, 255, 0.08); 
+        }
+        
+        .glass-card { 
+            background: linear-gradient(145deg, rgba(19, 19, 31, 0.8), rgba(10, 10, 15, 0.9));
+            backdrop-filter: blur(8px); 
+            border: 1px solid rgba(0, 243, 255, 0.1); 
+            transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        
+        .glass-card:hover { 
+            transform: translateY(-8px) scale(1.01); 
+            border-color: #00f3ff; 
+            box-shadow: 0 0 25px rgba(0, 243, 255, 0.15);
+        }
+
+        /* Grid Background */
+        .cyber-grid {
+            background-image: linear-gradient(rgba(0, 243, 255, 0.03) 1px, transparent 1px),
+            linear-gradient(90deg, rgba(0, 243, 255, 0.03) 1px, transparent 1px);
+            background-size: 40px 40px;
+        }
+
+        /* Text Gradients */
+        .text-gradient {
+            background: linear-gradient(to right, #00f3ff, #bc13fe);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        /* Leaflet Customization */
+        .leaflet-popup-content-wrapper { background: #0a0a0f; color: #fff; border: 1px solid #00f3ff; border-radius: 0; box-shadow: 0 0 15px rgba(0, 243, 255, 0.2); }
+        .leaflet-popup-tip { background: #00f3ff; }
+        .leaflet-container { font-family: 'Rajdhani', sans-serif; background: #050505; z-index: 0; }
+        .leaflet-control-zoom { border: none !important; }
+        .leaflet-control-zoom a { background: #13131f !important; color: #00f3ff !important; border: 1px solid #00f3ff !important; }
+
+        /* Animations */
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
+        .animate-fade-in { animation: fadeIn 0.6s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+        
+        @keyframes pulse-glow { 0%, 100% { opacity: 0.5; } 50% { opacity: 1; } }
+        .animate-pulse-glow { animation: pulse-glow 2s infinite; }
+    </style>
+</head>
+<body class="cyber-grid min-h-screen">
+    <div id="root"></div>
+
+    <script type="text/babel" data-type="module">
+        // --- Firebase Integration ---
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, onAuthStateChanged, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, addDoc, query, onSnapshot, orderBy, serverTimestamp, doc, setDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // Updated Images (Reliable Unsplash IDs)
+        const BIKES_DATA = [
+            { id: 1, name: "Ultraviolette F77", brand: "Ultraviolette", price: "₹3.80 Lakh", range: "307 km", speed: "152 km/h", type: "Sport", img: "https://images.unsplash.com/photo-1558981403-c5f9899a28bc?auto=format&fit=crop&q=80&w=800", desc: "India's fastest electric motorcycle with aviation-grade DNA." },
+            { id: 2, name: "Revolt RV400", brand: "Revolt", price: "₹1.40 Lakh", range: "150 km", speed: "85 km/h", type: "Commuter", img: "https://images.unsplash.com/photo-1568772585407-9361f9bf3a87?auto=format&fit=crop&q=80&w=800", desc: "AI-enabled motorcycle with swappable batteries and sporty looks." },
+            { id: 3, name: "Ola Roadster Pro", brand: "Ola Electric", price: "₹2.00 Lakh", range: "579 km", speed: "194 km/h", type: "Cruiser", img: "https://images.unsplash.com/photo-1621067219968-3bb8c79dd384?auto=format&fit=crop&q=80&w=800", desc: "Futuristic design with massive range for long-distance touring." },
+            { id: 4, name: "Tork Kratos R", brand: "Tork", price: "₹1.87 Lakh", range: "180 km", speed: "105 km/h", type: "Commuter", img: "https://images.unsplash.com/photo-1449426468159-d96dbf08f19f?auto=format&fit=crop&q=80&w=800", desc: "Robust engineering with a proprietary axial flux motor." },
+            { id: 5, name: "Matter Aera", brand: "Matter", price: "₹1.80 Lakh", range: "125 km", speed: "95 km/h", type: "Sport", img: "https://images.unsplash.com/photo-1596707328224-d2e537e22137?auto=format&fit=crop&q=80&w=800", desc: "The first electric bike in India with a manual gearbox." },
+            { id: 6, name: "Komaki Ranger", brand: "Komaki", price: "₹1.85 Lakh", range: "250 km", speed: "80 km/h", type: "Cruiser", img: "https://images.unsplash.com/photo-1558980394-a3099ed53abc?auto=format&fit=crop&q=80&w=800", desc: "Classic cruiser styling with a focus on rider comfort." },
+            { id: 7, name: "Lectric XP 3.0", brand: "Lectric", price: "$999", range: "45-65 mi", speed: "28 mph", type: "Foldable", img: "https://images.unsplash.com/photo-1623079400394-18e7d53006d6?auto=format&fit=crop&q=80&w=800", desc: "The people's champ of foldable fat-tire e-bikes." },
+            { id: 8, name: "Super73 RX", brand: "Super73", price: "$3,495", range: "40-75 mi", speed: "28 mph", type: "Adventure", img: "https://images.unsplash.com/photo-1519750783826-e2420f4d687f?auto=format&fit=crop&q=80&w=800", desc: "Moto-inspired aesthetic for on and off-road fun." },
+        ];
+
+        const STYLES_INFO = [
+            { title: "Commuter", icon: "fa-city", desc: "Designed for city streets. Upright riding position, integrated lights, and racks for efficiency." },
+            { title: "e-MTB", icon: "fa-mountain", desc: "Rugged frames and suspension for off-road trails. High torque motors for climbing steep hills." },
+            { title: "Cargo", icon: "fa-truck-ramp-box", desc: "Extended frames built to haul kids, groceries, or gear. The ultimate car replacement." },
+            { title: "Folding", icon: "fa-compress", desc: "Compact and portable. Perfect for multi-modal commuting (train + bike) and small apartments." },
+            { title: "Road/Gravel", icon: "fa-road", desc: "Lightweight and aerodynamic for speed enthusiasts and long-distance fitness riding." },
+        ];
+
+        // --- React Components ---
+
+        const App = () => {
+            const [view, setView] = React.useState('home');
+            const [user, setUser] = React.useState(null);
+            const [db, setDb] = React.useState(null);
+            const [appId, setAppId] = React.useState(null);
+
+            React.useEffect(() => {
+                const initFirebase = async () => {
+                    try {
+                        // Ensure config exists
+                        if (!window.__firebase_config) {
+                            console.warn("Firebase config missing");
+                            return;
+                        }
+
+                        const firebaseConfig = JSON.parse(window.__firebase_config);
+                        const app = initializeApp(firebaseConfig);
+                        const auth = getAuth(app);
+                        const database = getFirestore(app);
+                        const currentAppId = window.__app_id || 'default-app';
+                        
+                        setDb(database);
+                        setAppId(currentAppId);
+
+                        if (window.__initial_auth_token) {
+                            await signInWithCustomToken(auth, window.__initial_auth_token);
+                        } else {
+                            await signInAnonymously(auth);
+                        }
+                        
+                        onAuthStateChanged(auth, (u) => setUser(u));
+                    } catch (e) {
+                        // Improved Error Logging
+                        console.error("Firebase init error:", JSON.stringify(e, Object.getOwnPropertyNames(e)));
+                    }
+                };
+                initFirebase();
+            }, []);
+
+            return (
+                <div className="flex flex-col min-h-screen relative">
+                    {/* Background Ambience */}
+                    <div className="fixed top-0 left-0 w-full h-full pointer-events-none z-[-1] overflow-hidden">
+                        <div className="absolute top-[-10%] left-[-10%] w-[40%] h-[40%] bg-cyber-primary rounded-full blur-[150px] opacity-10"></div>
+                        <div className="absolute bottom-[-10%] right-[-10%] w-[40%] h-[40%] bg-cyber-secondary rounded-full blur-[150px] opacity-10"></div>
+                    </div>
+
+                    <Navbar view={view} setView={setView} user={user} />
+                    
+                    <main className="flex-grow pt-20">
+                        {view === 'home' && <Home setView={setView} />}
+                        {view === 'guide' && <Guide />}
+                        {view === 'market' && <Marketplace />}
+                        {view === 'map' && <MapComponent user={user} db={db} appId={appId} />}
+                        {view === 'community' && <Community user={user} db={db} appId={appId} />}
+                    </main>
+
+                    <Footer />
+                </div>
+            );
+        };
+
+        const Navbar = ({ view, setView, user }) => (
+            <nav className="fixed top-4 left-0 right-0 z-50 px-4 flex justify-center">
+                <div className="glass-panel rounded-full px-6 py-3 flex items-center justify-between gap-8 shadow-neon-cyan max-w-5xl w-full">
+                    <div className="flex items-center gap-3 cursor-pointer group" onClick={() => setView('home')}>
+                        <div className="w-10 h-10 bg-cyber-primary text-black rounded-lg flex items-center justify-center font-bold text-xl transform group-hover:rotate-12 transition-transform shadow-[0_0_15px_#00f3ff]">
+                            <i className="fa-solid fa-bolt"></i>
+                        </div>
+                        <span className="text-2xl font-bold font-display text-white tracking-widest uppercase">Volt<span className="text-cyber-primary">Tribe</span></span>
+                    </div>
+                    
+                    <div className="hidden md:flex gap-2">
+                        {['Home', 'Guide', 'Market', 'Map', 'Community'].map(item => (
+                            <button 
+                                key={item}
+                                onClick={() => setView(item.toLowerCase())}
+                                className={`px-5 py-2 rounded-full font-medium font-display tracking-wider text-sm transition-all duration-300 ${
+                                    view === item.toLowerCase() 
+                                    ? 'bg-cyber-primary text-black shadow-[0_0_20px_rgba(0,243,255,0.4)]' 
+                                    : 'text-slate-400 hover:text-white hover:bg-white/5'
+                                }`}
+                            >
+                                {item}
+                            </button>
+                        ))}
+                    </div>
+
+                    <div className="flex items-center gap-3">
+                        <div className={`w-2 h-2 rounded-full ${user ? 'bg-cyber-accent shadow-[0_0_10px_#00ff9d]' : 'bg-red-500 animate-pulse'}`}></div>
+                        <span className="text-xs font-mono text-cyber-primary hidden sm:block">
+                            {user ? 'SYS.ONLINE' : 'INIT...'}
+                        </span>
+                        <button className="md:hidden text-white" onClick={() => {
+                            const menu = document.getElementById('mobile-menu');
+                            menu.classList.toggle('hidden');
+                        }}>
+                            <i className="fa-solid fa-bars text-xl"></i>
+                        </button>
+                    </div>
+                </div>
+
+                {/* Mobile Menu Dropdown */}
+                <div id="mobile-menu" className="absolute top-20 right-4 left-4 glass-panel rounded-2xl p-4 hidden flex-col gap-2 md:hidden">
+                     {['Home', 'Guide', 'Market', 'Map', 'Community'].map(item => (
+                        <button 
+                            key={item}
+                            onClick={() => {
+                                setView(item.toLowerCase());
+                                document.getElementById('mobile-menu').classList.add('hidden');
+                            }}
+                            className="text-left py-3 px-4 hover:bg-white/5 rounded-xl text-slate-300 font-display uppercase tracking-widest border border-transparent hover:border-cyber-primary/30"
+                        >
+                            {item}
+                        </button>
+                    ))}
+                </div>
+            </nav>
+        );
+
+        const Home = ({ setView }) => (
+            <div className="animate-fade-in">
+                {/* Hero */}
+                <section className="relative min-h-[90vh] flex items-center justify-center px-4 overflow-hidden">
+                    {/* Hero Background Image */}
+                    <div className="absolute inset-0 z-0 opacity-40">
+                         <img 
+                            src="https://images.unsplash.com/photo-1628359350616-e523f03b88d8?auto=format&fit=crop&q=80&w=1920" 
+                            className="w-full h-full object-cover"
+                            alt="Background"
+                        />
+                        <div className="absolute inset-0 bg-gradient-to-t from-cyber-black via-cyber-black/90 to-transparent"></div>
+                        <div className="absolute inset-0 bg-gradient-to-r from-cyber-black via-transparent to-cyber-black"></div>
+                    </div>
+                    
+                    <div className="relative z-10 text-center max-w-5xl mx-auto mt-16">
+                        <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full border border-cyber-secondary/50 bg-cyber-secondary/10 text-cyber-secondary font-mono text-sm mb-8 animate-pulse-glow">
+                            <span className="w-2 h-2 bg-cyber-secondary rounded-full"></span>
+                            NEXT GEN MOBILITY DETECTED
+                        </div>
+                        
+                        <h1 className="text-6xl md:text-8xl font-black font-display mb-8 leading-tight tracking-tight">
+                            RIDE THE <br/>
+                            <span className="text-transparent bg-clip-text bg-gradient-to-r from-cyber-primary to-cyber-secondary filter drop-shadow-[0_0_20px_rgba(0,243,255,0.3)]">LIGHTNING</span>
+                        </h1>
+                        
+                        <p className="text-xl md:text-2xl text-slate-400 mb-12 max-w-2xl mx-auto font-light border-l-2 border-cyber-primary pl-6 text-left md:text-center md:border-l-0 md:pl-0">
+                            Join the revolution. Discover elite electric cycles, locate charging grids, and sync with the VoltTribe global network.
+                        </p>
+
+                        {/* NEW: Front Page Visitor Counter */}
+                        <div className="flex justify-center mb-12 animate-fade-in" style={{animationDelay: '0.2s'}}>
+                            <VisitorCounter variant="hero" />
+                        </div>
+                        
+                        <div className="flex flex-col sm:flex-row gap-6 justify-center">
+                            <button onClick={() => setView('market')} className="group relative px-8 py-4 bg-transparent overflow-hidden rounded-xl">
+                                <div className="absolute inset-0 w-full h-full bg-cyber-primary opacity-20 group-hover:opacity-100 transition duration-300"></div>
+                                <div className="absolute inset-0 w-full h-full border border-cyber-primary rounded-xl"></div>
+                                <span className="relative font-display font-bold text-cyber-primary group-hover:text-black tracking-widest flex items-center gap-2">
+                                    FIND YOUR RIDE <i className="fa-solid fa-arrow-right"></i>
+                                </span>
+                            </button>
+                            
+                            <button onClick={() => setView('map')} className="group relative px-8 py-4 bg-transparent overflow-hidden rounded-xl">
+                                <div className="absolute inset-0 w-full h-full bg-cyber-panel opacity-60 group-hover:opacity-80 transition duration-300"></div>
+                                <div className="absolute inset-0 w-full h-full border border-white/20 rounded-xl group-hover:border-white/50"></div>
+                                <span className="relative font-display font-bold text-white tracking-widest">
+                                    LOCATE DEALERS
+                                </span>
+                            </button>
+                        </div>
+                    </div>
+                </section>
+
+                {/* Features */}
+                <section className="py-24 px-4 max-w-7xl mx-auto">
+                    <div className="grid md:grid-cols-3 gap-8">
+                        <FeatureCard 
+                            icon="fa-bolt" 
+                            title="Instant Torque" 
+                            desc="0-60 in silence. Electric motors deliver 100% torque from 0 RPM."
+                            color="text-cyber-primary"
+                        />
+                        <FeatureCard 
+                            icon="fa-wallet" 
+                            title="Cost Optimized" 
+                            desc="Slash operating costs. No gas, minimal maintenance, maximum savings."
+                            color="text-cyber-accent"
+                        />
+                        <FeatureCard 
+                            icon="fa-earth-americas" 
+                            title="Zero Emissions" 
+                            desc="Save the planet while you shred the streets. 100% Clean Energy."
+                            color="text-cyber-secondary"
+                        />
+                    </div>
+                </section>
+
+                <EcoCalculator />
+            </div>
+        );
+
+        const FeatureCard = ({ icon, title, desc, color }) => (
+            <div className="glass-card p-8 rounded-2xl group relative overflow-hidden">
+                <div className={`absolute top-0 right-0 p-4 opacity-10 text-9xl ${color} transform translate-x-1/3 -translate-y-1/3 group-hover:scale-110 transition duration-500`}>
+                    <i className={`fa-solid ${icon}`}></i>
+                </div>
+                <div className={`w-16 h-16 bg-white/5 rounded-2xl flex items-center justify-center text-3xl mb-6 ${color} border border-white/10 group-hover:border-${color.split('-')[1]} transition-colors`}>
+                    <i className={`fa-solid ${icon}`}></i>
+                </div>
+                <h3 className="text-2xl font-display font-bold mb-4 text-white uppercase tracking-wider">{title}</h3>
+                <p className="text-slate-400 leading-relaxed relative z-10">{desc}</p>
+            </div>
+        );
+
+        const EcoCalculator = () => {
+            const [km, setKm] = React.useState(25);
+            const co2 = (km * 0.12).toFixed(2);
+            const money = (km * 5).toFixed(0);
+
+            return (
+                <section className="py-24 relative overflow-hidden">
+                    <div className="absolute inset-0 bg-cyber-panel/50 -skew-y-3 z-0"></div>
+                    <div className="max-w-4xl mx-auto px-4 text-center relative z-10">
+                        <h2 className="text-4xl font-display font-bold mb-12 text-gradient">IMPACT CALCULATOR</h2>
+                        <div className="glass-panel p-10 rounded-3xl border border-cyber-primary/20 shadow-neon-cyan/20">
+                            <label className="block text-cyber-primary font-mono mb-6 text-left">DAILY COMMUTE DISTANCE</label>
+                            <div className="relative mb-12">
+                                <input 
+                                    type="range" 
+                                    min="1" 
+                                    max="100" 
+                                    value={km} 
+                                    onChange={(e) => setKm(e.target.value)}
+                                    className="w-full h-2 bg-slate-800 rounded-lg appearance-none cursor-pointer"
+                                    style={{
+                                        background: `linear-gradient(to right, #00f3ff 0%, #00f3ff ${km}%, #1e293b ${km}%, #1e293b 100%)`
+                                    }}
+                                />
+                                <style>{`
+                                    input[type=range]::-webkit-slider-thumb {
+                                        -webkit-appearance: none;
+                                        height: 24px;
+                                        width: 24px;
+                                        border-radius: 50%;
+                                        background: #00f3ff;
+                                        cursor: pointer;
+                                        box-shadow: 0 0 15px #00f3ff;
+                                        margin-top: -10px; /* You need to specify a margin in Chrome, but in Firefox and IE it is automatic */
+                                    }
+                                `}</style>
+                            </div>
+                            
+                            <div className="grid grid-cols-3 gap-8 divide-x divide-slate-700">
+                                <div>
+                                    <div className="text-5xl font-display font-bold text-white mb-2">{km}</div>
+                                    <div className="text-xs font-mono text-slate-500">KM / DAY</div>
+                                </div>
+                                <div>
+                                    <div className="text-5xl font-display font-bold text-cyber-accent mb-2">{co2}</div>
+                                    <div className="text-xs font-mono text-slate-500">KG CO₂ SAVED</div>
+                                </div>
+                                <div>
+                                    <div className="text-5xl font-display font-bold text-cyber-secondary mb-2">₹{money}</div>
+                                    <div className="text-xs font-mono text-slate-500">SAVED DAILY</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+            );
+        };
+
+        const Guide = () => (
+            <div className="max-w-7xl mx-auto px-4 py-12 animate-fade-in">
+                <div className="text-center mb-16">
+                    <h2 className="text-4xl md:text-5xl font-display font-bold mb-4 uppercase">Chassis <span className="text-cyber-primary">&</span> Specs</h2>
+                    <p className="text-slate-400 font-mono">KNOWLEDGE DATABASE // ACCESS GRANTED</p>
+                </div>
+
+                <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6 mb-16">
+                    {STYLES_INFO.map((style, idx) => (
+                        <div key={idx} className="glass-card p-8 rounded-2xl hover:bg-white/5 group">
+                            <div className="flex items-center gap-6 mb-6">
+                                <div className="w-14 h-14 rounded-xl bg-gradient-to-br from-slate-800 to-black border border-white/10 flex items-center justify-center text-cyber-primary text-2xl group-hover:scale-110 group-hover:border-cyber-primary transition-all duration-300 shadow-lg">
+                                    <i className={`fa-solid ${style.icon}`}></i>
+                                </div>
+                                <h3 className="text-2xl font-display font-bold uppercase">{style.title}</h3>
+                            </div>
+                            <p className="text-slate-400 leading-relaxed border-l-2 border-slate-800 pl-4 group-hover:border-cyber-primary transition-colors">{style.desc}</p>
+                        </div>
+                    ))}
+                </div>
+            </div>
+        );
+
+        const Marketplace = () => {
+            const [filter, setFilter] = React.useState('All');
+            const filteredBikes = filter === 'All' ? BIKES_DATA : BIKES_DATA.filter(b => b.type === filter);
+
+            return (
+                <div className="max-w-7xl mx-auto px-4 py-12 animate-fade-in">
+                    <div className="flex flex-col md:flex-row justify-between items-end mb-12 gap-6 border-b border-white/10 pb-6">
+                        <div>
+                            <h2 className="text-4xl font-display font-bold uppercase mb-2">Market<span className="text-cyber-secondary">place</span></h2>
+                            <p className="text-slate-400 font-mono text-sm">AVAILABLE UNITS: {filteredBikes.length}</p>
+                        </div>
+                        <div className="flex gap-2 overflow-x-auto pb-2 w-full md:w-auto custom-scrollbar">
+                            {['All', 'Commuter', 'Sport', 'Cruiser', 'Foldable', 'Adventure'].map(type => (
+                                <button 
+                                    key={type}
+                                    onClick={() => setFilter(type)}
+                                    className={`px-6 py-2 rounded-lg text-sm font-bold font-display uppercase tracking-wider whitespace-nowrap transition-all ${
+                                        filter === type 
+                                        ? 'bg-cyber-primary text-black shadow-neon-cyan' 
+                                        : 'bg-white/5 text-slate-400 border border-white/10 hover:border-cyber-primary hover:text-white'
+                                    }`}
+                                >
+                                    {type}
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+
+                    <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-8">
+                        {filteredBikes.map(bike => (
+                            <div key={bike.id} className="glass-card rounded-2xl overflow-hidden flex flex-col h-full group">
+                                <div className="h-56 overflow-hidden relative">
+                                    <div className="absolute top-3 left-3 z-10 bg-black/80 backdrop-blur border border-cyber-primary/50 text-cyber-primary text-xs font-bold px-3 py-1 rounded font-mono uppercase">
+                                        {bike.type}
+                                    </div>
+                                    <img src={bike.img} alt={bike.name} className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-700" />
+                                    <div className="absolute inset-0 bg-gradient-to-t from-cyber-dark to-transparent opacity-80"></div>
+                                </div>
+                                
+                                <div className="p-6 flex-grow flex flex-col relative">
+                                    <div className="mb-4">
+                                        <div className="text-xs text-cyber-secondary font-bold uppercase tracking-widest mb-2 font-display">{bike.brand}</div>
+                                        <h3 className="text-2xl font-bold font-display mb-2">{bike.name}</h3>
+                                        <p className="text-slate-400 text-sm leading-relaxed">{bike.desc}</p>
+                                    </div>
+                                    
+                                    <div className="grid grid-cols-2 gap-4 mt-auto mb-6 bg-white/5 p-3 rounded-xl border border-white/5">
+                                        <div>
+                                            <div className="text-slate-500 text-[10px] font-mono uppercase">Range</div>
+                                            <div className="font-bold text-cyber-accent font-display">{bike.range}</div>
+                                        </div>
+                                        <div>
+                                            <div className="text-slate-500 text-[10px] font-mono uppercase">Top Speed</div>
+                                            <div className="font-bold text-cyber-primary font-display">{bike.speed}</div>
+                                        </div>
+                                    </div>
+                                    
+                                    <div className="flex justify-between items-center pt-4 border-t border-white/10">
+                                        <div className="text-xl font-bold font-display text-white">{bike.price}</div>
+                                        <button className="w-10 h-10 rounded-full border border-cyber-primary text-cyber-primary hover:bg-cyber-primary hover:text-black flex items-center justify-center transition-all duration-300 shadow-[0_0_10px_rgba(0,243,255,0.2)]">
+                                            <i className="fa-solid fa-arrow-right"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            );
+        };
+
+        const MapComponent = ({ user, db, appId }) => {
+            const mapRef = React.useRef(null);
+            const mapInstanceRef = React.useRef(null);
+            const [locations, setLocations] = React.useState([]);
+            const [isAdding, setIsAdding] = React.useState(false);
+            const [newPoint, setNewPoint] = React.useState(null);
+            const [formData, setFormData] = React.useState({ title: '', type: 'Dealer', desc: '' });
+            const [loadingLoc, setLoadingLoc] = React.useState(false);
+            
+            // Ref to track isAdding state inside event listeners without stale closures
+            const isAddingRef = React.useRef(false);
+
+            React.useEffect(() => {
+                isAddingRef.current = isAdding;
+            }, [isAdding]);
+
+            React.useEffect(() => {
+                // Wait for user authentication to complete to avoid permission errors
+                if (!db || !appId || !user) return;
+                
+                const defaults = [
+                     { id: 'd1', lat: 19.0760, lng: 72.8777, title: "Mumbai E-Hub", type: "Dealer", desc: "Main dealer for Revolt & Ultraviolette" },
+                     { id: 'd2', lat: 28.6139, lng: 77.2090, title: "Delhi EV Zone", type: "Charging", desc: "Fast charging station" },
+                     { id: 'd3', lat: 12.9716, lng: 77.5946, title: "Bangalore Green Ride", type: "Rental", desc: "Rent e-bikes for Nandi Hills trip" }
+                ];
+                setLocations(defaults);
+                
+                const q = query(collection(db, 'artifacts', appId, 'public', 'data', 'locations'));
+                const unsubscribe = onSnapshot(q, (snapshot) => {
+                    const locs = [];
+                    snapshot.forEach(doc => locs.push({ id: doc.id, ...doc.data() }));
+                    if (locs.length > 0) setLocations([...defaults, ...locs]);
+                }, (err) => {
+                    console.error("Map Fetch Error:", JSON.stringify(err, Object.getOwnPropertyNames(err)));
+                });
+                
+                return () => unsubscribe();
+            }, [db, appId, user]); // Added user dependency
+
+            React.useEffect(() => {
+                // Check if map container exists and map isn't already initialized
+                if (!mapRef.current || mapInstanceRef.current) return;
+                
+                // Set default icon path to prevent 404s
+                L.Icon.Default.imagePath = 'https://unpkg.com/leaflet@1.9.4/dist/images/';
+
+                const map = L.map(mapRef.current).setView([20.5937, 78.9629], 5);
+                
+                L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+                    attribution: '&copy; OpenStreetMap contributors &copy; CARTO',
+                    subdomains: 'abcd',
+                    maxZoom: 19
+                }).addTo(map);
+
+                mapInstanceRef.current = map;
+                
+                // Use ref inside event listener to get current value
+                map.on('click', (e) => { 
+                    if (isAddingRef.current) {
+                         setNewPoint(e.latlng);
+                    }
+                });
+
+                // Cleanup on unmount
+                return () => {
+                    if (mapInstanceRef.current) {
+                        mapInstanceRef.current.remove();
+                        mapInstanceRef.current = null;
+                    }
+                };
+            }, []);
+
+            // Fix for map gray tiles on resize/load
+            React.useEffect(() => {
+                if(mapInstanceRef.current) {
+                    const timer = setTimeout(() => { 
+                        mapInstanceRef.current.invalidateSize(); 
+                    }, 500);
+                    return () => clearTimeout(timer);
+                }
+            }, []);
+
+            // Cursor effect
+            React.useEffect(() => {
+                if (!mapRef.current) return;
+                if (isAdding) {
+                    mapRef.current.style.cursor = 'crosshair';
+                } else {
+                    mapRef.current.style.cursor = 'grab';
+                    setNewPoint(null);
+                }
+            }, [isAdding]);
+
+            // Render Markers
+            React.useEffect(() => {
+                const map = mapInstanceRef.current;
+                if (!map) return;
+                
+                // Clear existing markers
+                map.eachLayer((layer) => { 
+                    if (layer instanceof L.Marker) {
+                        map.removeLayer(layer);
+                    }
+                });
+
+                locations.forEach(loc => {
+                    let color = '#00f3ff'; // Dealer (Cyan)
+                    if (loc.type === 'Rental') color = '#bc13fe'; // Purple
+                    if (loc.type === 'Charging') color = '#00ff9d'; // Green
+
+                    const iconHtml = `
+                        <div style="position: relative; width: 24px; height: 24px; display: flex; align-items: center; justify-content: center;">
+                            <div style="background-color: ${color}; width: 12px; height: 12px; border-radius: 50%; box-shadow: 0 0 15px ${color}; z-index: 2;"></div>
+                            <div style="position: absolute; width: 24px; height: 24px; border: 1px solid ${color}; border-radius: 50%; opacity: 0.5; animation: ping 1.5s cubic-bezier(0, 0, 0.2, 1) infinite;"></div>
+                        </div>
+                        <style>@keyframes ping { 75%, 100% { transform: scale(2); opacity: 0; } }</style>
+                    `;
+                    
+                    const customIcon = L.divIcon({ className: 'custom-div-icon', html: iconHtml, iconSize: [24, 24], iconAnchor: [12, 12] });
+
+                    L.marker([loc.lat, loc.lng], { icon: customIcon })
+                        .addTo(map)
+                        .bindPopup(`
+                            <div class="font-bold text-lg font-display text-white mb-1">${loc.title}</div>
+                            <div class="text-xs text-black font-bold uppercase px-2 py-0.5 rounded mb-2" style="background: ${color}">${loc.type}</div>
+                            <div class="text-sm text-slate-300">${loc.desc}</div>
+                        `);
+                });
+            }, [locations]);
+
+            const handleSave = async () => {
+                if (!user || !newPoint) return;
+                try {
+                    await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'locations'), {
+                        lat: newPoint.lat, lng: newPoint.lng, title: formData.title, type: formData.type, desc: formData.desc, userId: user.uid
+                    });
+                    setIsAdding(false); setNewPoint(null); setFormData({ title: '', type: 'Dealer', desc: '' });
+                } catch (e) { console.error("Error adding location", JSON.stringify(e, Object.getOwnPropertyNames(e))); }
+            };
+
+            const locateUser = () => {
+                if (!navigator.geolocation) {
+                    alert("Geolocation is not supported by your browser");
+                    return;
+                }
+                setLoadingLoc(true);
+                navigator.geolocation.getCurrentPosition((position) => {
+                    const { latitude, longitude } = position.coords;
+                    if(mapInstanceRef.current) {
+                        mapInstanceRef.current.flyTo([latitude, longitude], 13, {
+                            animate: true,
+                            duration: 1.5
+                        });
+                        
+                        // Add a temp marker for "You are here"
+                        L.marker([latitude, longitude]).addTo(mapInstanceRef.current)
+                            .bindPopup("You are here").openPopup();
+                    }
+                    setLoadingLoc(false);
+                }, (err) => {
+                    console.error(err);
+                    alert("Unable to retrieve your location. Check browser permissions.");
+                    setLoadingLoc(false);
+                });
+            };
+
+            return (
+                <div className="relative h-[calc(100vh-80px)] w-full animate-fade-in border-t border-white/10 flex flex-col">
+                    <div id="map-container" ref={mapRef} className="flex-grow w-full z-0 bg-cyber-black"></div>
+                    
+                    {/* Controls */}
+                    <div className="absolute top-6 left-6 z-[400] glass-panel p-6 rounded-2xl max-w-xs shadow-2xl">
+                        <h3 className="font-display font-bold text-xl mb-4 border-b border-white/10 pb-2">NET.MAP</h3>
+                        <div className="space-y-3 text-sm font-mono mb-6">
+                            <div className="flex items-center gap-3"><div className="w-3 h-3 rounded-full bg-cyber-primary shadow-[0_0_10px_#00f3ff]"></div> Dealer</div>
+                            <div className="flex items-center gap-3"><div className="w-3 h-3 rounded-full bg-cyber-secondary shadow-[0_0_10px_#bc13fe]"></div> Rental</div>
+                            <div className="flex items-center gap-3"><div className="w-3 h-3 rounded-full bg-cyber-accent shadow-[0_0_10px_#00ff9d]"></div> Charging</div>
+                        </div>
+                        <div className="space-y-3">
+                            <button 
+                                onClick={locateUser}
+                                className="w-full py-2 rounded-xl border border-white/20 hover:bg-white/10 text-white font-mono text-sm transition-all flex items-center justify-center gap-2"
+                            >
+                                <i className={`fa-solid fa-crosshairs ${loadingLoc ? 'animate-spin' : ''}`}></i> 
+                                {loadingLoc ? 'LOCATING...' : 'LOCATE ME'}
+                            </button>
+                            <button 
+                                onClick={() => setIsAdding(!isAdding)}
+                                className={`w-full py-3 rounded-xl font-bold font-display uppercase tracking-wider transition-all ${
+                                    isAdding 
+                                    ? 'bg-red-500/20 text-red-400 border border-red-500 hover:bg-red-500/30' 
+                                    : 'bg-cyber-primary text-black hover:bg-white hover:text-black shadow-neon-cyan'
+                                }`}
+                            >
+                                {isAdding ? 'ABORT SEQUENCE' : 'ADD NODE +'}
+                            </button>
+                        </div>
+                    </div>
+
+                    {newPoint && isAdding && (
+                        <div className="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 z-[1000] glass-panel p-8 rounded-3xl w-96 shadow-2xl border border-cyber-primary">
+                            <h3 className="font-display font-bold text-2xl mb-6 text-center text-cyber-primary">NEW NODE ENTRY</h3>
+                            <input 
+                                type="text" placeholder="LOCATION ID" 
+                                className="w-full bg-black/50 border border-slate-700 rounded-lg p-3 mb-4 text-sm focus:border-cyber-primary focus:shadow-[0_0_15px_rgba(0,243,255,0.2)] outline-none text-white font-mono"
+                                value={formData.title} onChange={e => setFormData({...formData, title: e.target.value})}
+                            />
+                            <select 
+                                className="w-full bg-black/50 border border-slate-700 rounded-lg p-3 mb-4 text-sm outline-none text-white font-mono uppercase"
+                                value={formData.type} onChange={e => setFormData({...formData, type: e.target.value})}
+                            >
+                                <option>Dealer</option>
+                                <option>Rental</option>
+                                <option>Charging</option>
+                            </select>
+                            <textarea 
+                                placeholder="DETAILS" rows="3"
+                                className="w-full bg-black/50 border border-slate-700 rounded-lg p-3 mb-6 text-sm focus:border-cyber-primary focus:shadow-[0_0_15px_rgba(0,243,255,0.2)] outline-none text-white font-mono"
+                                value={formData.desc} onChange={e => setFormData({...formData, desc: e.target.value})}
+                            ></textarea>
+                            <button onClick={handleSave} className="w-full py-3 bg-cyber-primary hover:bg-white text-black font-bold font-display rounded-xl tracking-widest transition-all">
+                                CONFIRM UPLOAD
+                            </button>
+                        </div>
+                    )}
+                </div>
+            );
+        };
+
+        const Community = ({ user, db, appId }) => {
+            const [posts, setPosts] = React.useState([]);
+            const [newPost, setNewPost] = React.useState('');
+
+            React.useEffect(() => {
+                // Wait for user authentication to complete to avoid permission errors
+                if (!db || !appId || !user) return;
+                
+                const q = query(collection(db, 'artifacts', appId, 'public', 'data', 'posts'));
+                
+                const unsubscribe = onSnapshot(q, (snapshot) => {
+                    const p = [];
+                    snapshot.forEach(doc => p.push({ id: doc.id, ...doc.data() }));
+                    
+                    // Sort in memory instead
+                    p.sort((a, b) => {
+                        const tA = a.createdAt?.seconds || 0;
+                        const tB = b.createdAt?.seconds || 0;
+                        return tB - tA; // Descending
+                    });
+                    
+                    setPosts(p);
+                }, (error) => {
+                    // Detailed JSON Stringify for Error
+                    console.error("Community Feed Error:", JSON.stringify(error, Object.getOwnPropertyNames(error)));
+                    // Fallback to dummy data on error
+                    if (posts.length === 0) {
+                        setPosts([
+                            { id: 1, author: 'NEO_RIDER', content: 'Just maxed out the F77 on the highway. 150kmph feels completely stable. The aero dynamics are insane.', createdAt: { seconds: Date.now()/1000 }, likes: 42 },
+                            { id: 2, author: 'CYBER_PUNK', content: 'Found a hidden fast charger behind the old tech park in Sector 5. Map updated.', createdAt: { seconds: Date.now()/1000 - 3600 }, likes: 15 },
+                            { id: 3, author: 'VOLT_HEAD', content: 'Comparing the Revolt vs Tork for daily commute. Thoughts? I need reliable range over speed.', createdAt: { seconds: Date.now()/1000 - 7200 }, likes: 8 }
+                        ]);
+                    }
+                });
+                return () => unsubscribe();
+            }, [db, appId, user]);
+
+            const handleSubmit = async () => {
+                if (!newPost.trim() || !user) return;
+                try {
+                    await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'posts'), {
+                        content: newPost, author: 'USER_' + user.uid.slice(0, 4).toUpperCase(), userId: user.uid, createdAt: serverTimestamp(), likes: 0
+                    });
+                    setNewPost('');
+                } catch (e) { console.error("Error posting", JSON.stringify(e, Object.getOwnPropertyNames(e))); }
+            };
+
+            return (
+                <div className="max-w-3xl mx-auto px-4 py-12 animate-fade-in relative">
+                    <div className="text-center mb-12">
+                        <h2 className="text-4xl font-display font-bold mb-2 text-gradient uppercase">Global Feed</h2>
+                        <p className="text-slate-500 font-mono text-sm tracking-widest">ENCRYPTED CONNECTION ESTABLISHED</p>
+                    </div>
+
+                    <div className="glass-panel p-1 rounded-2xl mb-8 bg-gradient-to-r from-cyber-primary via-cyber-secondary to-cyber-primary p-[1px]">
+                        <div className="bg-cyber-dark rounded-2xl p-6">
+                            <textarea 
+                                className="w-full bg-black/30 border border-slate-800 rounded-xl p-4 text-slate-200 focus:border-cyber-primary outline-none resize-none font-mono text-sm mb-4"
+                                rows="3"
+                                placeholder={user ? "TRANSMIT MESSAGE..." : "LOGIN REQUIRED TO TRANSMIT..."}
+                                value={newPost}
+                                onChange={(e) => setNewPost(e.target.value)}
+                                disabled={!user}
+                            ></textarea>
+                            <div className="flex justify-end">
+                                <button 
+                                    onClick={handleSubmit}
+                                    disabled={!user || !newPost.trim()}
+                                    className="px-8 py-2 bg-cyber-primary hover:bg-white disabled:bg-slate-800 disabled:text-slate-600 text-black font-bold font-display uppercase tracking-wider rounded-lg transition-colors clip-path-polygon"
+                                >
+                                    Broadcast
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div className="space-y-6">
+                        {posts.map(post => (
+                            <div key={post.id} className="glass-card p-6 rounded-2xl border-l-4 border-l-cyber-primary">
+                                <div className="flex justify-between items-start mb-4">
+                                    <div className="flex items-center gap-4">
+                                        <div className="w-12 h-12 rounded-xl bg-slate-800 border border-slate-700 flex items-center justify-center text-cyber-primary font-bold text-lg font-display">
+                                            {post.author[0]}
+                                        </div>
+                                        <div>
+                                            <div className="font-bold text-cyber-primary font-mono tracking-wide text-sm">{post.author}</div>
+                                            <div className="text-[10px] text-slate-500 font-mono uppercase">
+                                                {post.createdAt?.seconds ? new Date(post.createdAt.seconds * 1000).toLocaleTimeString() : 'LIVE'}
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <p className="text-slate-300 leading-relaxed mb-4 font-light">{post.content}</p>
+                                <div className="flex gap-6 text-xs font-mono text-slate-500 border-t border-white/5 pt-4">
+                                    <button className="hover:text-cyber-secondary flex items-center gap-2 transition-colors">
+                                        <i className="fa-solid fa-heart"></i> {post.likes || 0} REACS
+                                    </button>
+                                    <button className="hover:text-cyber-primary flex items-center gap-2 transition-colors">
+                                        <i className="fa-solid fa-share-nodes"></i> SHARE
+                                    </button>
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            );
+        };
+
+        const VisitorCounter = ({ variant = "footer" }) => {
+            const [count, setCount] = React.useState(null);
+            const [loading, setLoading] = React.useState(true);
+
+            // 🟢 YOUR API URL (Ensure this is here!)
+            const API_URL = "https://z7u5cldhy7s2ob4a3mx6a227yy0pajft.lambda-url.us-east-1.on.aws/";
+
+            React.useEffect(() => {
+                const fetchCount = async () => {
+                    try {
+                        const response = await fetch(API_URL);
+                        if (!response.ok) throw new Error("Network response was not ok");
+                        const data = await response.json();
+                        setCount(data);
+                    } catch (error) {
+                        console.error("Error fetching visitor count:", error);
+                        setCount("ERR");
+                    } finally {
+                        setLoading(false);
+                    }
+                };
+
+                fetchCount();
+            }, []);
+
+            // --- HERO VARIANT (Top of page) ---
+            if (variant === 'hero') {
+                return (
+                    <div className="glass-panel px-6 py-2 rounded-full flex items-center gap-4 bg-black/50 border border-cyber-primary/30 shadow-[0_0_15px_rgba(0,243,255,0.1)] backdrop-blur-md">
+                        <div className="text-[10px] font-mono text-cyber-primary tracking-widest uppercase">
+                            LIVE.NET.TRAFFIC
+                        </div>
+                        <div className="font-display font-bold text-xl text-white flex items-center gap-2">
+                            {/* The blinking dot */}
+                            <span className={`w-2 h-2 rounded-full ${loading ? 'bg-yellow-500' : 'bg-cyber-secondary'} animate-pulse shadow-[0_0_8px_#bc13fe]`}></span>
+                            {/* The Number */}
+                            {loading ? "SYNC..." : count}
+                        </div>
+                    </div>
+                );
+            }
+
+            // --- FOOTER VARIANT (Bottom of page) ---
+            return (
+                <div className="mt-8 pt-8 border-t border-white/10">
+                    <div className="text-xs font-mono text-cyber-primary mb-2 tracking-widest uppercase">
+                        Net.Traffic
+                    </div>
+                    <div className="font-display font-bold text-3xl text-white flex items-center gap-3">
+                        <span className="text-cyber-secondary animate-pulse">●</span>
+                        {loading ? "SYNCING..." : count}
+                    </div>
+                </div>
+            );
+        };
+
+        const Footer = () => (
+            <footer className="bg-black border-t border-white/10 py-16 mt-auto relative overflow-hidden">
+                <div className="absolute inset-0 bg-cyber-grid opacity-20 pointer-events-none"></div>
+                <div className="max-w-7xl mx-auto px-4 grid md:grid-cols-4 gap-12 relative z-10">
+                    <div>
+                        <div className="flex items-center gap-2 mb-6">
+                            <i className="fa-solid fa-bolt text-cyber-primary text-2xl"></i>
+                            <span className="text-2xl font-bold font-display text-white uppercase tracking-widest">Volt<span className="text-cyber-primary">Tribe</span></span>
+                        </div>
+                        <p className="text-slate-500 text-sm font-mono leading-relaxed">
+                            Architecting the future of sustainable urban transport.
+                            <br/>System Version: 2.5.0
+                        </p>
+                        <VisitorCounter variant="footer" />
+                    </div>
+                    
+                    {[
+                        {header: "Modules", links: ["Marketplace", "Live Map", "Community"]},
+                        {header: "Protocols", links: ["Safety Guide", "Maintenance", "Charging Ops"]},
+                        {header: "Connect", links: ["Twitter", "Discord", "Instagram"]}
+                    ].map((col, idx) => (
+                        <div key={idx}>
+                            <h4 className="font-bold font-display text-white uppercase tracking-widest mb-6">{col.header}</h4>
+                            <ul className="space-y-3 text-sm font-mono text-slate-500">
+                                {col.links.map(link => (
+                                    <li key={link}><a href="#" className="hover:text-cyber-primary transition-colors hover:pl-2 duration-300">/ {link}</a></li>
+                                ))}
+                            </ul>
+                        </div>
+                    ))}
+                </div>
+                <div className="text-center text-[10px] font-mono text-slate-700 mt-16 uppercase tracking-[0.2em]">
+                    © 2025 VoltTribe Systems. All Rights Reserved.
+                </div>
+            </footer>
+        );
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>

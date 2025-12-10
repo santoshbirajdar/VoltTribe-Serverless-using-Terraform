@@ -1,0 +1,55 @@
+name: Deploy VoltTribe to AWS
+
+# 1. The Trigger: Run this whenever we push to the 'main' branch
+on:
+  push:
+    branches:
+      - main
+
+# 2. The Job: The set of steps to run
+jobs:
+  deploy:
+    name: Build & Deploy
+    runs-on: ubuntu-latest  # GitHub rents a Linux computer for us
+
+    steps:
+    # A. Download the code
+    - name: Checkout Code
+      uses: actions/checkout@v3
+
+    # B. Set up AWS Credentials (using the secrets you just added)
+    - name: Configure AWS Credentials
+      uses: aws-actions/configure-aws-credentials@v2
+      with:
+        aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+        aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+        aws-region: us-east-1
+
+    # C. Install Terraform
+    - name: Setup Terraform
+      uses: hashicorp/setup-terraform@v2
+
+    # D. Initialize Terraform (Get plugins)
+    - name: Terraform Init
+      run: terraform init
+      working-directory: ./terraform
+
+    # E. Apply Terraform (Build Infrastructure)
+    # -auto-approve means "Don't ask me for yes/no, just do it"
+    - name: Terraform Apply
+      run: terraform apply -auto-approve
+      working-directory: ./terraform
+
+    # F. Upload Frontend Files to S3
+    # Replace 'santosh-volttribe-project-2025' with YOUR ACTUAL BUCKET NAME
+    - name: Sync Frontend to S3
+      run: aws s3 sync ./frontend s3://santosh-volttribe-project-2025 --delete
+
+    # G. Clear CloudFront Cache (So users see changes instantly)
+    # We use a CLI command to find the ID, then invalidate it
+    - name: Invalidate CloudFront
+      run: |
+        DIST_ID=$(aws cloudfront list-distributions --query "DistributionList.Items[?Origins.Items[0].DomainName=='santosh-volttribe-project-2025.s3-website-us-east-1.amazonaws.com'].Id" --output text)
+        aws cloudfront create-invalidation --distribution-id $DIST_ID --paths "/*"
+
+        
